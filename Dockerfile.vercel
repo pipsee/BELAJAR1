@@ -1,0 +1,55 @@
+
+# Stage 1: Build frontend assets
+FROM node:20-bookworm-slim AS frontend
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm install
+
+COPY . .
+RUN npm run build
+
+
+# Stage 2: Laravel 13 + PHP 8.3
+FROM dunglas/frankenphp:1-php8.3-bookworm
+
+WORKDIR /app
+
+# Install PHP extensions
+RUN install-php-extensions \
+    pdo_pgsql \
+    pgsql \
+    mbstring \
+    bcmath \
+    gd \
+    intl \
+    zip \
+    exif \
+    opcache
+
+# Copy Laravel project
+COPY . .
+
+# Copy compiled frontend assets
+COPY --from=frontend /app/public/build ./public/build
+
+# Install Composer dependencies
+RUN composer install \
+    --no-dev \
+    --optimize-autoloader \
+    --no-interaction
+
+# Prepare Laravel writable directories
+RUN mkdir -p storage/framework/cache \
+    storage/framework/sessions \
+    storage/framework/views \
+    storage/logs \
+    bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+# Expose application port
+EXPOSE 80
+
+# Start FrankenPHP
+CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile", "--adapter", "caddyfile"]
